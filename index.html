@@ -1,0 +1,57 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video Link Kontrol</title>
+<style>
+:root{--bg:#0b0f17;--card:#131a26;--line:#223047;--txt:#e6edf3;--mut:#8b9bb4;--acc:#ff7a18;--ok:#2ea043;--warn:#d29922;--bad:#f85149}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:24px 14px}h1{margin:0 0 4px;font-size:24px}.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
+textarea,input{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+textarea{min-height:110px;resize:vertical}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+button{background:var(--acc);color:#0b0f17;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer;margin-top:10px}
+button:disabled{opacity:.5}.res{border-left:4px solid var(--c);margin:8px 0;padding:8px 12px;background:var(--bg);border-radius:8px;word-break:break-all}
+.new{--c:var(--ok)}.dup{--c:var(--warn)}.err{--c:var(--bad)}.res small{color:var(--mut);display:block}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{background:var(--bg);color:var(--txt);border:1px solid var(--line);margin:0}.tabs button.on{border-color:var(--acc);color:var(--acc)}
+.item{padding:8px 0;border-bottom:1px solid var(--line);word-break:break-all}a{color:#4c9aff}.hide{display:none}
+@media(max-width:560px){.row{grid-template-columns:1fr}}
+</style></head><body><div class="wrap">
+<h1>Video Link Kontrol</h1><div class="mut">TikTok · YouTube · Instagram linklerini yapıştır. Aynı içerik üreticinin başka videosu daha önce kayıtlıysa uyarır ve kaydetmez.</div>
+<div class="card">
+<textarea id="text" placeholder="Linkleri buraya yapıştır (birden fazla olabilir)"></textarea>
+<div class="row"><input id="name" placeholder="Adın (kayıtta görünür)"><input id="creator" placeholder="İçerik üretici @kullaniciadi (Instagram için, tek link ise)"></div>
+<input id="pw" class="hide" type="password" placeholder="Site şifresi" style="margin-top:10px">
+<button id="go">Kontrol et</button><div id="out"></div></div>
+<div class="card"><div class="tabs" id="tabs"></div><div id="list" style="margin-top:10px"></div></div>
+</div><script>
+const $=id=>document.getElementById(id);const NAMES={tiktok:"TikTok",youtube:"YouTube",instagram:"Instagram"};
+let platform="tiktok",counts={tiktok:0,youtube:0,instagram:0};
+const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||"";localStorage.setItem(k,v)}catch(e){return ""}};
+$("name").value=ls("name");$("pw").value=ls("pw");
+const safe=u=>String(u).startsWith("https://")?u:"#";
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+function link(u){const a=el("a","",u);a.href=safe(u);a.target="_blank";a.rel="noopener";return a}
+function card(r){
+ const d=el("div","res "+(r.status==="new"?"new":r.status==="error"?"err":"dup"));
+ if(r.status==="new"){d.append(el("b","","✅ Kaydedildi"),el("small","",NAMES[r.platform]+" · "+(r.creator?"@"+r.creator:"üretici belirlenemedi (sadece aynı link kontrol edildi)")),link(r.url))}
+ else if(r.status==="error"){d.append(el("b","","❌ "+r.error))}
+ else if(r.status==="unsupported"){d.className="res err";d.append(el("b","","Desteklenmeyen link"),el("small","",r.input))}
+ else{const why=r.same_video?"aynı içerik üretici · aynı video":"aynı içerik üretici: @"+r.creator+" · FARKLI video";
+  d.append(el("b","","⚠️ DUPLICATE ("+why+") – kayıt edilmedi"),el("small","","Gelen:"),link(r.url),el("small","","Daha önce kayıtlı ("+r.existing.user+" · "+new Date(r.existing.at).toLocaleString("tr-TR")+"):"),link(r.existing.url))}
+ return d}
+$("go").onclick=async()=>{
+ const b=$("go");b.disabled=true;$("out").replaceChildren();ls("name",$("name").value);ls("pw",$("pw").value);
+ try{const r=await fetch("/api/check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:$("text").value,name:$("name").value,creator:$("creator").value,password:$("pw").value})});
+  const j=await r.json();
+  if(r.status===401){$("pw").classList.remove("hide");$("out").append(card({status:"error",error:j.error}))}
+  else if(!r.ok||!j.results){$("out").append(card({status:"error",error:j.error||"Hata"}))}
+  else if(!j.results.length){$("out").append(card({status:"error",error:"Link bulunamadı"}))}
+  else{j.results.forEach(x=>$("out").append(card(x)));$("text").value="";$("creator").value="";load()}
+ }catch(e){$("out").append(card({status:"error",error:e.message}))}
+ b.disabled=false};
+function tabs(){$("tabs").replaceChildren(...Object.keys(NAMES).map(p=>{const t=el("button",p===platform?"on":"",NAMES[p]+" ("+counts[p]+")");t.onclick=()=>{platform=p;load()};return t}))}
+async function load(){
+ try{const r=await fetch("/api/list?platform="+platform,{headers:{"x-password":$("pw").value}});const j=await r.json();
+  if(r.status===401){$("pw").classList.remove("hide");return}
+  if(r.ok){counts=j.counts;tabs();$("list").replaceChildren(...(j.rows.length?j.rows.map(x=>{const d=el("div","item");d.append(link(x.url),el("small","mut"," "));d.lastChild.textContent=(x.creator?"@"+x.creator+" · ":"")+x.user+" · "+new Date(x.at).toLocaleString("tr-TR");d.lastChild.style.display="block";return d}):[el("div","mut","Kayıt yok.")]))}
+  else $("list").textContent=j.error}catch(e){$("list").textContent=e.message}}
+tabs();load();
+</script></body></html>
